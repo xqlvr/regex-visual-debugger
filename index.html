@@ -1,0 +1,227 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Regex Visual Debugger — Railroad AST &amp; Match Studio</title>
+  <meta name="description" content="Command-center regular expression debugger with live AST token breakdown, SVG railroad diagram, capture group matrix, replacement preview, and match telemetry." />
+  <meta property="og:title" content="Regex Visual Debugger" />
+  <meta property="og:description" content="Interactive regex command-center with SVG railroad diagram, capture group inspector, and backtracking diagnostics." />
+  <meta property="og:type" content="website" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;500;600&family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      darkMode: ['selector', '[data-theme="dark"]'],
+      corePlugins: { preflight: false }
+    };
+  </script>
+  <link rel="stylesheet" href="styles.css" />
+  <script defer src="https://unpkg.com/lucide@0.475.0/dist/umd/lucide.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
+  <script defer src="app.js"></script>
+</head>
+<body>
+  <!-- Command-Center Top Bar -->
+  <header class="cmd-header" role="banner">
+    <div class="cmd-brand">
+      <div class="cmd-logo" aria-hidden="true">
+        <i data-lucide="regex"></i>
+      </div>
+      <div>
+        <h1>Regex Visual Debugger</h1>
+        <p class="cmd-tagline">Command-Center Pattern &amp; Railroad Studio</p>
+      </div>
+    </div>
+
+    <div class="cmd-actions" role="toolbar" aria-label="Studio controls">
+      <button type="button" id="btn-palette" class="cmd-btn cmd-btn-kbd" title="Open pattern library (Ctrl+K)">
+        <i data-lucide="command" aria-hidden="true"></i>
+        <span>Patterns</span>
+        <kbd>Ctrl+K</kbd>
+      </button>
+
+      <button type="button" id="btn-demo" class="cmd-btn cmd-btn-subtle" title="Load demo regex and sample text">
+        <i data-lucide="sparkles" aria-hidden="true"></i>
+        <span class="hide-sm">Load Demo</span>
+      </button>
+
+      <button type="button" id="btn-export-csv" class="cmd-btn cmd-btn-subtle" title="Export matches as CSV">
+        <i data-lucide="file-spreadsheet" aria-hidden="true"></i>
+        <span class="hide-sm">CSV</span>
+      </button>
+
+      <button type="button" id="btn-export-json" class="cmd-btn cmd-btn-subtle" title="Export regex workspace JSON">
+        <i data-lucide="download" aria-hidden="true"></i>
+        <span class="hide-sm">JSON</span>
+      </button>
+
+      <button type="button" id="btn-import-json" class="cmd-btn cmd-btn-subtle" title="Import workspace JSON" aria-label="Import workspace JSON">
+        <i data-lucide="upload" aria-hidden="true"></i>
+      </button>
+      <input type="file" id="import-file" accept=".json,application/json" hidden />
+
+      <button type="button" id="btn-print" class="cmd-btn cmd-btn-subtle" title="Print / Export PDF report" aria-label="Print or export PDF">
+        <i data-lucide="printer" aria-hidden="true"></i>
+      </button>
+
+      <button type="button" id="btn-reset" class="cmd-btn cmd-btn-subtle" title="Reset workspace" aria-label="Reset workspace">
+        <i data-lucide="rotate-ccw" aria-hidden="true"></i>
+      </button>
+
+      <button type="button" id="btn-sound" class="cmd-btn cmd-btn-icon" aria-label="Toggle sound effects" aria-pressed="true" title="Sound effects">
+        <i data-lucide="volume-2" id="sound-icon" aria-hidden="true"></i>
+      </button>
+
+      <button type="button" id="btn-theme" class="cmd-btn cmd-btn-icon" aria-label="Toggle theme" aria-pressed="false" title="Toggle Light/Dark theme">
+        <i data-lucide="moon" id="theme-icon" aria-hidden="true"></i>
+      </button>
+    </div>
+  </header>
+
+  <!-- Primary Pattern Expression Command Bar -->
+  <section class="expr-bar" aria-label="Regular expression input">
+    <div class="expr-input-wrap">
+      <span class="expr-slash" aria-hidden="true">/</span>
+      <label for="regex-input" class="sr-only">Regular expression pattern</label>
+      <input
+        id="regex-input"
+        type="text"
+        class="expr-input"
+        spellcheck="false"
+        autocomplete="off"
+        placeholder="Enter regular expression pattern..."
+      />
+      <span class="expr-slash" aria-hidden="true">/</span>
+      <div class="flag-group" role="group" aria-label="Regex flags">
+        <button type="button" class="flag-btn active" data-flag="g" aria-pressed="true" title="Global match (g)">g</button>
+        <button type="button" class="flag-btn" data-flag="i" aria-pressed="false" title="Case insensitive (i)">i</button>
+        <button type="button" class="flag-btn active" data-flag="m" aria-pressed="true" title="Multiline anchors (m)">m</button>
+        <button type="button" class="flag-btn" data-flag="s" aria-pressed="false" title="Dot matches newline (s)">s</button>
+        <button type="button" class="flag-btn" data-flag="u" aria-pressed="false" title="Unicode mode (u)">u</button>
+      </div>
+    </div>
+
+    <div class="expr-telemetry" role="status" aria-live="polite">
+      <span id="match-badge" class="telemetry-pill pill-ok">0 matches</span>
+      <span id="risk-badge" class="telemetry-pill pill-safe">Complexity: Low</span>
+      <span id="exec-time" class="telemetry-mono">0.00 ms</span>
+    </div>
+  </section>
+
+  <div id="regex-error-banner" class="error-strip" role="alert" hidden></div>
+
+  <!-- Railroad Visual Flow Strip -->
+  <section class="railroad-dock" aria-label="SVG Railroad Diagram">
+    <div class="dock-head">
+      <div class="dock-title">
+        <i data-lucide="git-branch" aria-hidden="true"></i>
+        <h2>Railroad Flow Diagram</h2>
+      </div>
+      <span class="dock-hint">Visualizes sequences, alternations, groups, and quantifiers</span>
+    </div>
+    <div id="railroad-scroll" class="railroad-scroll">
+      <svg id="railroad-svg" class="railroad-svg" role="img" aria-label="Regular expression railroad diagram"></svg>
+    </div>
+  </section>
+
+  <!-- 3-Pane Command Center Grid -->
+  <main class="studio-grid" role="main">
+    <!-- Pane 1: Test String + Highlighted Overlay + Replacement -->
+    <section class="studio-pane pane-test" aria-label="Test string and match highlighting">
+      <div class="pane-bar">
+        <div class="pane-label">
+          <i data-lucide="file-text" aria-hidden="true"></i>
+          <h2>Test String &amp; Match Highlights</h2>
+        </div>
+        <div class="pane-mini-actions">
+          <button type="button" id="btn-copy-regex" class="mini-pill">Copy Literal</button>
+        </div>
+      </div>
+
+      <div class="highlight-workbench">
+        <div class="sub-label">Live Highlighted Matches (hover any match for group details)</div>
+        <div id="highlighted-output" class="highlighted-output" tabindex="0" aria-label="Highlighted matches output"></div>
+
+        <div class="sub-label">Editable Test Input</div>
+        <label for="test-input" class="sr-only">Test string input</label>
+        <textarea id="test-input" class="test-textarea" spellcheck="false" placeholder="Paste test text here..."></textarea>
+      </div>
+
+      <div class="replace-box">
+        <div class="replace-row">
+          <label for="replace-input" class="replace-label">Substitution</label>
+          <input id="replace-input" type="text" class="replace-input" spellcheck="false" placeholder="e.g. [$1] -> $2" />
+        </div>
+        <div id="replace-preview" class="replace-preview" aria-label="Substitution preview"></div>
+      </div>
+    </section>
+
+    <!-- Pane 2: Capture Groups & Match Table -->
+    <section class="studio-pane pane-matches" aria-label="Capture groups and match list">
+      <div class="pane-bar">
+        <div class="pane-label">
+          <i data-lucide="layers" aria-hidden="true"></i>
+          <h2>Match &amp; Capture Matrix</h2>
+        </div>
+        <span class="pane-stat" id="group-count-stat">0 groups</span>
+      </div>
+
+      <div id="matches-container" class="matches-container"></div>
+
+      <div class="chart-section">
+        <div class="chart-head">
+          <h3>Match Length Distribution</h3>
+          <button type="button" id="btn-toggle-table" class="mini-pill" aria-pressed="false">Table View</button>
+        </div>
+        <div id="chart-wrap" class="chart-box">
+          <canvas id="match-chart" aria-label="Match character length distribution"></canvas>
+        </div>
+        <div id="chart-table" class="chart-table" hidden></div>
+      </div>
+    </section>
+
+    <!-- Pane 3: AST Token Explainer & Quick Reference -->
+    <section class="studio-pane pane-tokens" aria-label="Pattern AST token explainer">
+      <div class="pane-bar">
+        <div class="pane-label">
+          <i data-lucide="cpu" aria-hidden="true"></i>
+          <h2>AST Token Breakdown</h2>
+        </div>
+        <span class="pane-stat" id="token-count-stat">0 tokens</span>
+      </div>
+      <div id="token-list" class="token-list"></div>
+    </section>
+  </main>
+
+  <!-- Command Palette Modal (Ctrl+K) -->
+  <div id="palette-modal" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="palette-title" hidden>
+    <div class="palette-card">
+      <div class="palette-search-row">
+        <i data-lucide="search" aria-hidden="true"></i>
+        <label for="palette-search" class="sr-only">Search regex presets</label>
+        <input id="palette-search" type="text" class="palette-search" placeholder="Search pattern library (Email, Semantic Version, Log Line, JWT, URL)..." />
+        <button type="button" id="palette-close" class="mini-pill" aria-label="Close pattern library">Esc</button>
+      </div>
+      <h2 id="palette-title" class="sr-only">Pattern Library</h2>
+      <div id="palette-list" class="palette-list"></div>
+    </div>
+  </div>
+
+  <!-- Confirmation Modal -->
+  <div id="confirm-modal" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="confirm-title" hidden>
+    <div class="confirm-card">
+      <h3 id="confirm-title">Reset Regex Studio</h3>
+      <p id="confirm-desc">Restore the default demo expression, test corpus, and clear saved edits?</p>
+      <div class="confirm-actions">
+        <button type="button" id="confirm-cancel" class="cmd-btn cmd-btn-subtle">Cancel</button>
+        <button type="button" id="confirm-ok" class="cmd-btn cmd-btn-accent">Reset</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast-box" class="toast-box" role="status" aria-live="polite"></div>
+</body>
+</html>
